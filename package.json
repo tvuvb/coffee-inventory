@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit",
     "db:check": "tsx src/db/scripts.ts check",
     "db:triggers": "tsx src/db/scripts.ts triggers",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push --force",
+    "db:test:setup": "tsx src/db/scripts.ts test-setup",
+    "db:reset": "tsx src/db/scripts.ts reset",
+    "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

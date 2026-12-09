@@ -84,7 +84,7 @@ export interface PosRow {
 }
 export interface LedgerEntry {
   ingredientId: string;
-  entryType: "opening" | "delivery" | "sale_depletion" | "waste" | "count_adjustment";
+  entryType: "OPENING" | "INVOICE_RECEIPT" | "SALE_DEPLETION" | "WASTE" | "AUDIT_ADJUSTMENT";
   deltaMicro: number;
   occurredAt: number; // epoch ms
   externalLineId?: string;
@@ -140,7 +140,7 @@ export function ingestPosBatch(
       if (qty === 0) continue;
       ledger.push({
         ingredientId,
-        entryType: "sale_depletion",
+        entryType: "SALE_DEPLETION",
         deltaMicro: -qty,
         occurredAt: row.soldAt,
         externalLineId: row.externalLineId,
@@ -185,7 +185,7 @@ export interface AuditResult {
  * expected = opening + deliveries - waste - theoretical usage
  * Ranked by absolute dollar variance, descending (ties: abs micro variance, then ingredientId).
  */
-export function runWeeklyAudit(input: {
+export function computeWeeklyAudit(input: {
   opening: CountSnapshot;
   closing: CountSnapshot;
   ledger: readonly LedgerEntry[];
@@ -201,9 +201,9 @@ export function runWeeklyAudit(input: {
   for (const e of ledger) {
     if (e.occurredAt < opening.countedAt || e.occurredAt >= closing.countedAt) continue;
     touched.add(e.ingredientId);
-    if (e.entryType === "delivery") add(deliveries, e.ingredientId, e.deltaMicro);
-    else if (e.entryType === "waste") add(waste, e.ingredientId, -e.deltaMicro);
-    else if (e.entryType === "sale_depletion") add(usage, e.ingredientId, -e.deltaMicro);
+    if (e.entryType === "INVOICE_RECEIPT") add(deliveries, e.ingredientId, e.deltaMicro);
+    else if (e.entryType === "WASTE") add(waste, e.ingredientId, -e.deltaMicro);
+    else if (e.entryType === "SALE_DEPLETION") add(usage, e.ingredientId, -e.deltaMicro);
   }
 
   const ids = new Set<string>([...opening.counts.keys(), ...closing.counts.keys(), ...touched]);

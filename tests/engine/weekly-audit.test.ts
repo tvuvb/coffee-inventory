@@ -6,7 +6,7 @@ import {
   type PosRow,
   depleteLine,
   ingestPosBatch,
-  runWeeklyAudit,
+  computeWeeklyAudit,
 } from "@/engine/inventory-audit";
 import { mulDivRound, toMicro } from "@/engine/money";
 
@@ -92,7 +92,7 @@ describe("ingestion", () => {
     expect(res.duplicateLineIds).toEqual(["old", "n1"]);
     expect(res.applied).toHaveLength(1);
     expect(res.ledger).toEqual([
-      { ingredientId: BEANS, entryType: "sale_depletion", deltaMicro: -toMicro(15), occurredAt: 1000, externalLineId: "n1" },
+      { ingredientId: BEANS, entryType: "SALE_DEPLETION", deltaMicro: -toMicro(15), occurredAt: 1000, externalLineId: "n1" },
     ]);
   });
   it("quarantines unmapped SKUs/modifiers and bad quantities with no ledger impact", () => {
@@ -117,14 +117,14 @@ describe("weekly TvA audit", () => {
   ]);
   const opening = { countedAt: 100, counts: new Map([[BEANS, toMicro(5000)], [MILK, toMicro(20000)], [OAT, toMicro(4000)]]) };
   const sale = (ing: string, g: number, at: number): LedgerEntry => ({
-    ingredientId: ing, entryType: "sale_depletion", deltaMicro: -toMicro(g), occurredAt: at,
+    ingredientId: ing, entryType: "SALE_DEPLETION", deltaMicro: -toMicro(g), occurredAt: at,
   });
   const delivery = (ing: string, g: number, at: number): LedgerEntry => ({
-    ingredientId: ing, entryType: "delivery", deltaMicro: toMicro(g), occurredAt: at,
+    ingredientId: ing, entryType: "INVOICE_RECEIPT", deltaMicro: toMicro(g), occurredAt: at,
   });
 
   it("computes expected vs actual and ranks by absolute dollar variance", () => {
-    const res = runWeeklyAudit({
+    const res = computeWeeklyAudit({
       opening,
       closing: { countedAt: 200, counts: new Map([[BEANS, toMicro(3500)], [MILK, toMicro(15000)], [OAT, toMicro(3000)]]) },
       ledger: [sale(BEANS, 1000, 120), sale(MILK, 4000, 120), sale(OAT, 900, 120)],
@@ -139,7 +139,7 @@ describe("weekly TvA audit", () => {
   });
 
   it("ranks overage and shrink together by magnitude, not sign", () => {
-    const res = runWeeklyAudit({
+    const res = computeWeeklyAudit({
       opening,
       closing: { countedAt: 200, counts: new Map([[BEANS, toMicro(5100)], [MILK, toMicro(10000)], [OAT, toMicro(4000)]]) },
       ledger: [],
@@ -152,7 +152,7 @@ describe("weekly TvA audit", () => {
   });
 
   it("mid-week delivery cutoffs: only deliveries inside [open, close) count", () => {
-    const res = runWeeklyAudit({
+    const res = computeWeeklyAudit({
       opening: { countedAt: 100, counts: new Map([[BEANS, toMicro(1000)]]) },
       closing: { countedAt: 200, counts: new Map([[BEANS, toMicro(1500)]]) },
       ledger: [
@@ -176,21 +176,21 @@ describe("weekly TvA audit", () => {
   });
 
   it("logged waste is expected loss, not variance", () => {
-    const res = runWeeklyAudit({
+    const res = computeWeeklyAudit({
       opening: { countedAt: 100, counts: new Map([[MILK, toMicro(1000)]]) },
       closing: { countedAt: 200, counts: new Map([[MILK, toMicro(800)]]) },
-      ledger: [{ ingredientId: MILK, entryType: "waste", deltaMicro: -toMicro(200), occurredAt: 150 }],
+      ledger: [{ ingredientId: MILK, entryType: "WASTE", deltaMicro: -toMicro(200), occurredAt: 150 }],
       costs,
     });
     expect(res.lines[0]?.varianceMicro).toBe(0);
   });
 
   it("flags ingredients with no closing count and rejects inverted windows", () => {
-    const res = runWeeklyAudit({
+    const res = computeWeeklyAudit({
       opening, closing: { countedAt: 200, counts: new Map([[BEANS, toMicro(5000)]]) }, ledger: [], costs,
     });
     expect(res.uncounted.sort()).toEqual([MILK, OAT].sort());
-    expect(() => runWeeklyAudit({ opening, closing: { countedAt: 100, counts: new Map() }, ledger: [], costs })).toThrow();
+    expect(() => computeWeeklyAudit({ opening, closing: { countedAt: 100, counts: new Map() }, ledger: [], costs })).toThrow();
   });
 
   it("end to end: ingested sales feed the audit", () => {
@@ -200,7 +200,7 @@ describe("weekly TvA audit", () => {
     );
     if (ing.status !== "processed") throw new Error("expected processed");
     expect(ing.quarantined).toHaveLength(1);
-    const res = runWeeklyAudit({
+    const res = computeWeeklyAudit({
       opening,
       closing: { countedAt: 200, counts: new Map([[BEANS, toMicro(4820)], [OAT, toMicro(2000)], [MILK, toMicro(20000)]]) },
       ledger: ing.ledger,

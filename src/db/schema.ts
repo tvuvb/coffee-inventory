@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
+  type AnyPgColumn,
   check,
   date,
   index,
@@ -22,14 +24,14 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 export const baseUnit = pgEnum("base_unit", ["g", "ml", "ea"]);
 export const modifierAction = pgEnum("modifier_action", ["REPLACE", "ADD"]);
 export const batchStatus = pgEnum("batch_status", ["processed", "failed"]);
-export const lineStatus = pgEnum("line_status", ["applied", "quarantined"]);
 export const ledgerEntryType = pgEnum("ledger_entry_type", [
-  "opening",
-  "delivery",
-  "sale_depletion",
-  "waste",
-  "count_adjustment",
+  "OPENING",
+  "INVOICE_RECEIPT",
+  "SALE_DEPLETION",
+  "WASTE",
+  "AUDIT_ADJUSTMENT",
 ]);
+export const auditStatus = pgEnum("audit_status", ["DRAFT", "BLOCKED_UNMAPPED", "LOCKED"]);
 export const countStatus = pgEnum("count_status", ["open", "closed"]);
 
 export const organizations = pgTable("organizations", {
@@ -60,12 +62,15 @@ export const ingredients = pgTable(
     /** Cost = costCents per costPerMicroUnits micro-units (e.g. 1800 cents per 1_000_000_000 = $18/kg). */
     costCents: big("cost_cents").notNull().default(0),
     costPerMicroUnits: big("cost_per_micro_units").notNull().default(1_000_000),
+    /** Acceptable TvA variance in basis points (100 = 1%). Integer: no floating-point percentages. */
+    toleranceBps: integer("tolerance_bps").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex("ingredients_org_name_uq").on(t.organizationId, t.name),
     check("ingredients_cost_nonneg", sql`${t.costCents} >= 0`),
     check("ingredients_cost_basis_pos", sql`${t.costPerMicroUnits} > 0`),
+    check("ingredients_tolerance_range", sql`${t.toleranceBps} BETWEEN 0 AND 10000`),
   ],
 );
 
@@ -177,7 +182,7 @@ export const ingestedPosLines = pgTable(
     sku: text("sku").notNull(),
     quantity: integer("quantity").notNull(),
     modifierSkus: jsonb("modifier_skus").$type<string[]>().notNull().default([]),
-    status: lineStatus("status").notNull(),
+    isQuarantined: boolean("is_quarantined").notNull(),
     quarantineReason: text("quarantine_reason"),
   },
   (t) => [
@@ -186,7 +191,7 @@ export const ingestedPosLines = pgTable(
     check("ingested_pos_lines_qty_pos", sql`${t.quantity} > 0`),
     check(
       "ingested_pos_lines_quarantine_reason",
-      sql`(${t.status} = 'quarantined') = (${t.quarantineReason} IS NOT NULL)`,
+      sql`${t.isQuarantined} = (${t.quarantineReason} IS NOT NULL)`,
     ),
   ],
 );
@@ -204,17 +209,27 @@ export const inventoryLedger = pgTable(
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
     posLineId: uuid("pos_line_id").references(() => ingestedPosLines.id),
     countSessionId: uuid("count_session_id"),
+    /** Set on AUDIT_ADJUSTMENT rows. */
+    auditId: uuid("audit_id").references((): AnyPgColumn => weeklyAudits.id),
+    /** Cost ratio of the ingredient at write time. */
+    costCents: big("cost_cents").notNull(),
+    costPerMicroUnits: big("cost_per_micro_units").notNull(),
     note: text("note"),
     createdAt: createdAt(),
   },
   (t) => [
     index("inventory_ledger_loc_ing_time_idx").on(t.locationId, t.ingredientId, t.occurredAt),
+    /** A POS line can deplete a given ingredient at most once (makes replay idempotent). */
+    uniqueIndex("inventory_ledger_sale_line_ing_uq")
+      .on(t.posLineId, t.ingredientId)
+      .where(sql`${t.entryType} = 'SALE_DEPLETION'`),
     check("inventory_ledger_delta_nonzero", sql`${t.deltaMicro} <> 0`),
+    check("inventory_ledger_cost_valid", sql`${t.costCents} >= 0 AND ${t.costPerMicroUnits} > 0`),
     check(
       "inventory_ledger_sign_by_type",
-      sql`(${t.entryType} = 'delivery' AND ${t.deltaMicro} > 0)
-        OR (${t.entryType} IN ('sale_depletion','waste') AND ${t.deltaMicro} < 0)
-        OR ${t.entryType} IN ('opening','count_adjustment')`,
+      sql`(${t.entryType} = 'INVOICE_RECEIPT' AND ${t.deltaMicro} > 0)
+        OR (${t.entryType} IN ('SALE_DEPLETION','WASTE') AND ${t.deltaMicro} < 0)
+        OR ${t.entryType} IN ('OPENING','AUDIT_ADJUSTMENT')`,
     ),
   ],
 );
@@ -224,11 +239,11 @@ export const physicalCountSessions = pgTable(
   {
     id: id(),
     locationId: uuid("location_id").notNull().references(() => locations.id),
-    countedAt: timestamp("counted_at", { withTimezone: true }).notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull(),
     status: countStatus("status").notNull().default("open"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("physical_count_sessions_loc_time_uq").on(t.locationId, t.countedAt)],
+  (t) => [uniqueIndex("physical_count_sessions_loc_time_uq").on(t.locationId, t.submittedAt)],
 );
 
 export const physicalCountItems = pgTable(
@@ -253,10 +268,18 @@ export const weeklyAudits = pgTable(
     weekStart: date("week_start").notNull(),
     openingCountSessionId: uuid("opening_count_session_id").notNull().references(() => physicalCountSessions.id),
     closingCountSessionId: uuid("closing_count_session_id").notNull().references(() => physicalCountSessions.id),
+    status: auditStatus("status").notNull().default("DRAFT"),
     totalVarianceCents: big("total_variance_cents").notNull().default(0),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    /** Plain uuid for now: no users table yet (add FK in the auth milestone). */
+    lockedByUserId: uuid("locked_by_user_id"),
     createdAt: createdAt(),
   },
   (t) => [
+    check(
+      "weekly_audits_lock_fields",
+      sql`(${t.status} = 'LOCKED') = (${t.lockedAt} IS NOT NULL AND ${t.lockedByUserId} IS NOT NULL)`,
+    ),
     uniqueIndex("weekly_audits_loc_week_uq").on(t.locationId, t.weekStart),
     check("weekly_audits_distinct_sessions", sql`${t.openingCountSessionId} <> ${t.closingCountSessionId}`),
   ],

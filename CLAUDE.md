@@ -12,6 +12,12 @@ Stack: Next.js (see AGENTS.md — read `node_modules/next/dist/docs/` before Nex
 5. **Tests.** All math and ingestion logic must have Vitest unit tests in `tests/` (mirroring `src/`). Engine code in `src/engine/` is pure (no DB, no clock, no I/O) so it is testable. `npx vitest run` must pass before finishing any task.
 6. **DB constraints mirror domain rules** (CHECKs, unique indexes). Idempotency keys: `(location_id, file_hash)` for batches, `(location_id, external_line_id)` for POS lines.
 
+## Persistence & tests
+- Repositories live in `src/db/repositories/` and are built with `createAuditRepository(db)` (db is injected). Every query is scoped by `locationId`; every multi-statement write runs in one `db.transaction`.
+- Ledger entry types: `OPENING`, `INVOICE_RECEIPT`, `SALE_DEPLETION`, `WASTE`, `AUDIT_ADJUSTMENT`. Audit window is `[opening.submittedAt, closing.submittedAt)`; a locked audit is immutable.
+- Integration tests (`tests/db/`) run against `cafe_inventory_test` (`DATABASE_URL_TEST`, must end in `_test`). Run `npm run db:test:setup` first. Each test creates its own org/location because the ledger cannot be cleaned.
+- `tolerance_bps` is an integer in basis points (100 = 1%); never store percentages as floats.
+
 ## Commands
 - `npx vitest run` — tests
 - `npx drizzle-kit push` — sync schema to local DB, then `npm run db:triggers`
