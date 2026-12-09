@@ -1,0 +1,252 @@
+import { assertSafeInt, costCentsOf } from "./money";
+
+// ---------- Catalog ----------
+
+export interface RecipeLine {
+  ingredientId: string;
+  qtyMicro: number;
+}
+export interface ModifierRule {
+  action: "REPLACE" | "ADD";
+  ingredientId: string;
+  /** REPLACE: ingredient whose recipe quantity is removed (per sold unit). */
+  replacesIngredientId?: string;
+  qtyMicro: number;
+}
+export interface Catalog {
+  /** sku -> recipe lines */
+  recipes: ReadonlyMap<string, readonly RecipeLine[]>;
+  /** modifier sku -> rules */
+  modifiers: ReadonlyMap<string, readonly ModifierRule[]>;
+}
+export interface IngredientCost {
+  costCents: number;
+  costPerMicroUnits: number;
+}
+
+// ---------- Depletion ----------
+
+export type Usage = Map<string, number>;
+export type DepletionResult =
+  | { ok: true; usage: Usage }
+  | { ok: false; reason: "unmapped_sku" | "unmapped_modifier" | "invalid_quantity"; detail: string };
+
+function add(m: Usage, k: string, v: number): void {
+  m.set(k, (m.get(k) ?? 0) + v);
+}
+
+/**
+ * Ingredient usage (positive micro-units) for one POS line.
+ * Per sold unit: start from recipe; apply all REPLACE rules (remove replaced ingredient's
+ * recipe qty, add replacement), then all ADD rules. Multiply by quantity.
+ */
+export function depleteLine(
+  line: { sku: string; quantity: number; modifierSkus: readonly string[] },
+  catalog: Catalog,
+): DepletionResult {
+  if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) {
+    return { ok: false, reason: "invalid_quantity", detail: String(line.quantity) };
+  }
+  const recipe = catalog.recipes.get(line.sku);
+  if (!recipe) return { ok: false, reason: "unmapped_sku", detail: line.sku };
+
+  const rules: ModifierRule[] = [];
+  for (const m of line.modifierSkus) {
+    const r = catalog.modifiers.get(m);
+    if (!r) return { ok: false, reason: "unmapped_modifier", detail: m };
+    rules.push(...r);
+  }
+
+  const perUnit: Usage = new Map();
+  for (const l of recipe) add(perUnit, l.ingredientId, l.qtyMicro);
+  for (const r of rules) {
+    if (r.action !== "REPLACE") continue;
+    if (r.replacesIngredientId !== undefined) perUnit.delete(r.replacesIngredientId);
+    add(perUnit, r.ingredientId, r.qtyMicro);
+  }
+  for (const r of rules) {
+    if (r.action === "ADD") add(perUnit, r.ingredientId, r.qtyMicro);
+  }
+
+  const usage: Usage = new Map();
+  for (const [ing, q] of perUnit) usage.set(ing, assertSafeInt(q * line.quantity, "usage"));
+  return { ok: true, usage };
+}
+
+// ---------- Ingestion ----------
+
+export interface PosRow {
+  externalLineId: string;
+  soldAt: number; // epoch ms
+  sku: string;
+  quantity: number;
+  modifierSkus: readonly string[];
+}
+export interface LedgerEntry {
+  ingredientId: string;
+  entryType: "opening" | "delivery" | "sale_depletion" | "waste" | "count_adjustment";
+  deltaMicro: number;
+  occurredAt: number; // epoch ms
+  externalLineId?: string;
+}
+export interface QuarantinedLine {
+  row: PosRow;
+  reason: Exclude<DepletionResult, { ok: true }>["reason"];
+  detail: string;
+}
+export interface IngestState {
+  fileHashes: ReadonlySet<string>;
+  externalLineIds: ReadonlySet<string>;
+}
+export type IngestResult =
+  | { status: "rejected_duplicate_file"; fileHash: string }
+  | {
+      status: "processed";
+      fileHash: string;
+      applied: PosRow[];
+      quarantined: QuarantinedLine[];
+      duplicateLineIds: string[];
+      ledger: LedgerEntry[];
+    };
+
+/** Pure: caller persists the result (unique indexes enforce the same rules in the DB). */
+export function ingestPosBatch(
+  input: { fileHash: string; rows: readonly PosRow[] },
+  state: IngestState,
+  catalog: Catalog,
+): IngestResult {
+  if (state.fileHashes.has(input.fileHash)) {
+    return { status: "rejected_duplicate_file", fileHash: input.fileHash };
+  }
+  const seen = new Set(state.externalLineIds);
+  const applied: PosRow[] = [];
+  const quarantined: QuarantinedLine[] = [];
+  const duplicateLineIds: string[] = [];
+  const ledger: LedgerEntry[] = [];
+
+  for (const row of input.rows) {
+    if (seen.has(row.externalLineId)) {
+      duplicateLineIds.push(row.externalLineId);
+      continue;
+    }
+    seen.add(row.externalLineId);
+    const res = depleteLine(row, catalog);
+    if (!res.ok) {
+      quarantined.push({ row, reason: res.reason, detail: res.detail });
+      continue;
+    }
+    applied.push(row);
+    for (const [ingredientId, qty] of res.usage) {
+      if (qty === 0) continue;
+      ledger.push({
+        ingredientId,
+        entryType: "sale_depletion",
+        deltaMicro: -qty,
+        occurredAt: row.soldAt,
+        externalLineId: row.externalLineId,
+      });
+    }
+  }
+  return { status: "processed", fileHash: input.fileHash, applied, quarantined, duplicateLineIds, ledger };
+}
+
+// ---------- Weekly TvA audit ----------
+
+export interface CountSnapshot {
+  countedAt: number; // epoch ms
+  counts: ReadonlyMap<string, number>; // ingredientId -> micro-units
+}
+export interface AuditLine {
+  ingredientId: string;
+  openingMicro: number;
+  deliveriesMicro: number;
+  wasteMicro: number;
+  theoreticalUsageMicro: number;
+  expectedClosingMicro: number;
+  actualClosingMicro: number;
+  /** actual - expected; negative = loss. */
+  varianceMicro: number;
+  varianceCents: number;
+  rank: number;
+}
+export interface AuditResult {
+  lines: AuditLine[];
+  totalVarianceCents: number;
+  totalAbsVarianceCents: number;
+  /** Ingredients with ledger activity but no closing count (not audited). */
+  uncounted: string[];
+}
+
+/**
+ * Cutoff convention: a count at time T reflects everything strictly before T, so the audit
+ * window is [opening.countedAt, closing.countedAt). Deliveries/sales at or after the closing
+ * count belong to the next week; those before the opening count are already in the opening count.
+ *
+ * expected = opening + deliveries - waste - theoretical usage
+ * Ranked by absolute dollar variance, descending (ties: abs micro variance, then ingredientId).
+ */
+export function runWeeklyAudit(input: {
+  opening: CountSnapshot;
+  closing: CountSnapshot;
+  ledger: readonly LedgerEntry[];
+  costs: ReadonlyMap<string, IngredientCost>;
+}): AuditResult {
+  const { opening, closing, ledger, costs } = input;
+  if (closing.countedAt <= opening.countedAt) throw new RangeError("closing count must be after opening count");
+
+  const deliveries: Usage = new Map();
+  const waste: Usage = new Map();
+  const usage: Usage = new Map();
+  const touched = new Set<string>();
+  for (const e of ledger) {
+    if (e.occurredAt < opening.countedAt || e.occurredAt >= closing.countedAt) continue;
+    touched.add(e.ingredientId);
+    if (e.entryType === "delivery") add(deliveries, e.ingredientId, e.deltaMicro);
+    else if (e.entryType === "waste") add(waste, e.ingredientId, -e.deltaMicro);
+    else if (e.entryType === "sale_depletion") add(usage, e.ingredientId, -e.deltaMicro);
+  }
+
+  const ids = new Set<string>([...opening.counts.keys(), ...closing.counts.keys(), ...touched]);
+  const uncounted: string[] = [];
+  const unranked: Omit<AuditLine, "rank">[] = [];
+  for (const ingredientId of [...ids].sort()) {
+    const actual = closing.counts.get(ingredientId);
+    if (actual === undefined) {
+      uncounted.push(ingredientId);
+      continue;
+    }
+    const cost = costs.get(ingredientId);
+    if (!cost) throw new Error(`missing cost for ingredient ${ingredientId}`);
+    const o = opening.counts.get(ingredientId) ?? 0;
+    const d = deliveries.get(ingredientId) ?? 0;
+    const w = waste.get(ingredientId) ?? 0;
+    const u = usage.get(ingredientId) ?? 0;
+    const expected = o + d - w - u;
+    const variance = assertSafeInt(actual - expected, "variance");
+    unranked.push({
+      ingredientId,
+      openingMicro: o,
+      deliveriesMicro: d,
+      wasteMicro: w,
+      theoreticalUsageMicro: u,
+      expectedClosingMicro: expected,
+      actualClosingMicro: actual,
+      varianceMicro: variance,
+      varianceCents: costCentsOf(variance, cost.costCents, cost.costPerMicroUnits),
+    });
+  }
+
+  unranked.sort(
+    (a, b) =>
+      Math.abs(b.varianceCents) - Math.abs(a.varianceCents) ||
+      Math.abs(b.varianceMicro) - Math.abs(a.varianceMicro) ||
+      (a.ingredientId < b.ingredientId ? -1 : a.ingredientId > b.ingredientId ? 1 : 0),
+  );
+  const lines = unranked.map((l, i) => ({ ...l, rank: i + 1 }));
+  return {
+    lines,
+    totalVarianceCents: lines.reduce((s, l) => s + l.varianceCents, 0),
+    totalAbsVarianceCents: lines.reduce((s, l) => s + Math.abs(l.varianceCents), 0),
+    uncounted,
+  };
+}
