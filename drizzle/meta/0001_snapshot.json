@@ -1,0 +1,1070 @@
+{
+  "id": "17bbc42d-5d9a-4614-8b35-914bedc57ee1",
+  "prevId": "495197a4-39f2-4a98-a3ac-b9bbeb1acfe6",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.import_batches": {
+      "name": "import_batches",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "location_id": {
+          "name": "location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_hash": {
+          "name": "file_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "import_batch_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "row_count": {
+          "name": "row_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "imported_at": {
+          "name": "imported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "import_batches_file_hash_uq": {
+          "name": "import_batches_file_hash_uq",
+          "columns": [
+            {
+              "expression": "file_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "import_batches_location_id_locations_id_fk": {
+          "name": "import_batches_location_id_locations_id_fk",
+          "tableFrom": "import_batches",
+          "columnsFrom": [
+            "location_id"
+          ],
+          "tableTo": "locations",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "import_batches_row_count_nonnegative": {
+          "name": "import_batches_row_count_nonnegative",
+          "value": "\"import_batches\".\"row_count\" IS NULL OR \"import_batches\".\"row_count\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ingredients": {
+      "name": "ingredients",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "ingredient_unit",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micro_cents_per_base_unit": {
+          "name": "cost_micro_cents_per_base_unit",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ingredients_name_uq": {
+          "name": "ingredients_name_uq",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ingredients_cost_nonnegative": {
+          "name": "ingredients_cost_nonnegative",
+          "value": "\"ingredients\".\"cost_micro_cents_per_base_unit\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.inventory_ledger": {
+      "name": "inventory_ledger",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "location_id": {
+          "name": "location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ingredient_id": {
+          "name": "ingredient_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "qty_micro": {
+          "name": "qty_micro",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "movement_type": {
+          "name": "movement_type",
+          "type": "ledger_movement_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "import_batch_id": {
+          "name": "import_batch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "external_line_id": {
+          "name": "external_line_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pos_menu_item_id": {
+          "name": "pos_menu_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weekly_audit_id": {
+          "name": "weekly_audit_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "inventory_ledger_location_external_line_ingredient_uq": {
+          "name": "inventory_ledger_location_external_line_ingredient_uq",
+          "columns": [
+            {
+              "expression": "location_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ingredient_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "inventory_ledger_location_ingredient_occurred_idx": {
+          "name": "inventory_ledger_location_ingredient_occurred_idx",
+          "columns": [
+            {
+              "expression": "location_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ingredient_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "inventory_ledger_location_id_locations_id_fk": {
+          "name": "inventory_ledger_location_id_locations_id_fk",
+          "tableFrom": "inventory_ledger",
+          "columnsFrom": [
+            "location_id"
+          ],
+          "tableTo": "locations",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "inventory_ledger_ingredient_id_ingredients_id_fk": {
+          "name": "inventory_ledger_ingredient_id_ingredients_id_fk",
+          "tableFrom": "inventory_ledger",
+          "columnsFrom": [
+            "ingredient_id"
+          ],
+          "tableTo": "ingredients",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "inventory_ledger_import_batch_id_import_batches_id_fk": {
+          "name": "inventory_ledger_import_batch_id_import_batches_id_fk",
+          "tableFrom": "inventory_ledger",
+          "columnsFrom": [
+            "import_batch_id"
+          ],
+          "tableTo": "import_batches",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "inventory_ledger_pos_menu_item_id_pos_menu_items_id_fk": {
+          "name": "inventory_ledger_pos_menu_item_id_pos_menu_items_id_fk",
+          "tableFrom": "inventory_ledger",
+          "columnsFrom": [
+            "pos_menu_item_id"
+          ],
+          "tableTo": "pos_menu_items",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "inventory_ledger_weekly_audit_id_weekly_audits_id_fk": {
+          "name": "inventory_ledger_weekly_audit_id_weekly_audits_id_fk",
+          "tableFrom": "inventory_ledger",
+          "columnsFrom": [
+            "weekly_audit_id"
+          ],
+          "tableTo": "weekly_audits",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "inventory_ledger_qty_nonzero": {
+          "name": "inventory_ledger_qty_nonzero",
+          "value": "\"inventory_ledger\".\"qty_micro\" <> 0"
+        },
+        "inventory_ledger_external_line_nonempty": {
+          "name": "inventory_ledger_external_line_nonempty",
+          "value": "\"inventory_ledger\".\"external_line_id\" IS NULL OR length(\"inventory_ledger\".\"external_line_id\") > 0"
+        },
+        "inventory_ledger_sale_requires_external_line": {
+          "name": "inventory_ledger_sale_requires_external_line",
+          "value": "\"inventory_ledger\".\"movement_type\" <> 'sale' OR \"inventory_ledger\".\"external_line_id\" IS NOT NULL"
+        },
+        "inventory_ledger_external_line_requires_batch": {
+          "name": "inventory_ledger_external_line_requires_batch",
+          "value": "(\n        \"inventory_ledger\".\"external_line_id\" IS NULL AND \"inventory_ledger\".\"import_batch_id\" IS NULL\n      ) OR (\n        \"inventory_ledger\".\"external_line_id\" IS NOT NULL AND \"inventory_ledger\".\"import_batch_id\" IS NOT NULL\n      )"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.locations": {
+      "name": "locations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "timezone": {
+          "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'America/Los_Angeles'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "locations_name_uq": {
+          "name": "locations_name_uq",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.modifier_rules": {
+      "name": "modifier_rules",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "location_id": {
+          "name": "location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pos_menu_item_id": {
+          "name": "pos_menu_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "modifier_action",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_ingredient_id": {
+          "name": "from_ingredient_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_ingredient_id": {
+          "name": "to_ingredient_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "qty_micro": {
+          "name": "qty_micro",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "modifier_rules_location_name_uq": {
+          "name": "modifier_rules_location_name_uq",
+          "columns": [
+            {
+              "expression": "location_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "modifier_rules_location_id_locations_id_fk": {
+          "name": "modifier_rules_location_id_locations_id_fk",
+          "tableFrom": "modifier_rules",
+          "columnsFrom": [
+            "location_id"
+          ],
+          "tableTo": "locations",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "modifier_rules_pos_menu_item_id_pos_menu_items_id_fk": {
+          "name": "modifier_rules_pos_menu_item_id_pos_menu_items_id_fk",
+          "tableFrom": "modifier_rules",
+          "columnsFrom": [
+            "pos_menu_item_id"
+          ],
+          "tableTo": "pos_menu_items",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "modifier_rules_from_ingredient_id_ingredients_id_fk": {
+          "name": "modifier_rules_from_ingredient_id_ingredients_id_fk",
+          "tableFrom": "modifier_rules",
+          "columnsFrom": [
+            "from_ingredient_id"
+          ],
+          "tableTo": "ingredients",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "modifier_rules_to_ingredient_id_ingredients_id_fk": {
+          "name": "modifier_rules_to_ingredient_id_ingredients_id_fk",
+          "tableFrom": "modifier_rules",
+          "columnsFrom": [
+            "to_ingredient_id"
+          ],
+          "tableTo": "ingredients",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "modifier_rules_action_shape": {
+          "name": "modifier_rules_action_shape",
+          "value": "(\n        \"modifier_rules\".\"action\" = 'REPLACE'\n        AND \"modifier_rules\".\"from_ingredient_id\" IS NOT NULL\n        AND \"modifier_rules\".\"to_ingredient_id\" IS NOT NULL\n        AND \"modifier_rules\".\"from_ingredient_id\" <> \"modifier_rules\".\"to_ingredient_id\"\n        AND (\"modifier_rules\".\"qty_micro\" IS NULL OR \"modifier_rules\".\"qty_micro\" > 0)\n      ) OR (\n        \"modifier_rules\".\"action\" = 'ADD'\n        AND \"modifier_rules\".\"from_ingredient_id\" IS NULL\n        AND \"modifier_rules\".\"to_ingredient_id\" IS NOT NULL\n        AND \"modifier_rules\".\"qty_micro\" IS NOT NULL\n        AND \"modifier_rules\".\"qty_micro\" > 0\n      ) OR (\n        \"modifier_rules\".\"action\" = 'REMOVE'\n        AND \"modifier_rules\".\"from_ingredient_id\" IS NOT NULL\n        AND \"modifier_rules\".\"to_ingredient_id\" IS NULL\n        AND (\"modifier_rules\".\"qty_micro\" IS NULL OR \"modifier_rules\".\"qty_micro\" > 0)\n      )"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.pos_menu_items": {
+      "name": "pos_menu_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "location_id": {
+          "name": "location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_label": {
+          "name": "size_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "price_cents": {
+          "name": "price_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "pos_menu_items_location_name_size_uq": {
+          "name": "pos_menu_items_location_name_size_uq",
+          "columns": [
+            {
+              "expression": "location_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "size_label",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "pos_menu_items_location_id_locations_id_fk": {
+          "name": "pos_menu_items_location_id_locations_id_fk",
+          "tableFrom": "pos_menu_items",
+          "columnsFrom": [
+            "location_id"
+          ],
+          "tableTo": "locations",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "pos_menu_items_price_nonnegative": {
+          "name": "pos_menu_items_price_nonnegative",
+          "value": "\"pos_menu_items\".\"price_cents\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.recipe_lines": {
+      "name": "recipe_lines",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "pos_menu_item_id": {
+          "name": "pos_menu_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ingredient_id": {
+          "name": "ingredient_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "qty_micro": {
+          "name": "qty_micro",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "recipe_lines_item_ingredient_uq": {
+          "name": "recipe_lines_item_ingredient_uq",
+          "columns": [
+            {
+              "expression": "pos_menu_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ingredient_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "recipe_lines_pos_menu_item_id_pos_menu_items_id_fk": {
+          "name": "recipe_lines_pos_menu_item_id_pos_menu_items_id_fk",
+          "tableFrom": "recipe_lines",
+          "columnsFrom": [
+            "pos_menu_item_id"
+          ],
+          "tableTo": "pos_menu_items",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "recipe_lines_ingredient_id_ingredients_id_fk": {
+          "name": "recipe_lines_ingredient_id_ingredients_id_fk",
+          "tableFrom": "recipe_lines",
+          "columnsFrom": [
+            "ingredient_id"
+          ],
+          "tableTo": "ingredients",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "recipe_lines_qty_positive": {
+          "name": "recipe_lines_qty_positive",
+          "value": "\"recipe_lines\".\"qty_micro\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.weekly_audit_lines": {
+      "name": "weekly_audit_lines",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "weekly_audit_id": {
+          "name": "weekly_audit_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ingredient_id": {
+          "name": "ingredient_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expected_qty_micro": {
+          "name": "expected_qty_micro",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "counted_qty_micro": {
+          "name": "counted_qty_micro",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "variance_qty_micro": {
+          "name": "variance_qty_micro",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_cost_micro_cents": {
+          "name": "unit_cost_micro_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "variance_cents": {
+          "name": "variance_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "weekly_audit_lines_audit_ingredient_uq": {
+          "name": "weekly_audit_lines_audit_ingredient_uq",
+          "columns": [
+            {
+              "expression": "weekly_audit_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ingredient_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "weekly_audit_lines_weekly_audit_id_weekly_audits_id_fk": {
+          "name": "weekly_audit_lines_weekly_audit_id_weekly_audits_id_fk",
+          "tableFrom": "weekly_audit_lines",
+          "columnsFrom": [
+            "weekly_audit_id"
+          ],
+          "tableTo": "weekly_audits",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "weekly_audit_lines_ingredient_id_ingredients_id_fk": {
+          "name": "weekly_audit_lines_ingredient_id_ingredients_id_fk",
+          "tableFrom": "weekly_audit_lines",
+          "columnsFrom": [
+            "ingredient_id"
+          ],
+          "tableTo": "ingredients",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "weekly_audit_lines_counted_nonnegative": {
+          "name": "weekly_audit_lines_counted_nonnegative",
+          "value": "\"weekly_audit_lines\".\"counted_qty_micro\" >= 0"
+        },
+        "weekly_audit_lines_variance_qty_identity": {
+          "name": "weekly_audit_lines_variance_qty_identity",
+          "value": "\"weekly_audit_lines\".\"variance_qty_micro\" = \"weekly_audit_lines\".\"counted_qty_micro\" - \"weekly_audit_lines\".\"expected_qty_micro\""
+        },
+        "weekly_audit_lines_unit_cost_nonnegative": {
+          "name": "weekly_audit_lines_unit_cost_nonnegative",
+          "value": "\"weekly_audit_lines\".\"unit_cost_micro_cents\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.weekly_audits": {
+      "name": "weekly_audits",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "location_id": {
+          "name": "location_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_start": {
+          "name": "week_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "weekly_audit_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "posted_at": {
+          "name": "posted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "weekly_audits_location_week_uq": {
+          "name": "weekly_audits_location_week_uq",
+          "columns": [
+            {
+              "expression": "location_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "week_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "weekly_audits_location_id_locations_id_fk": {
+          "name": "weekly_audits_location_id_locations_id_fk",
+          "tableFrom": "weekly_audits",
+          "columnsFrom": [
+            "location_id"
+          ],
+          "tableTo": "locations",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.import_batch_status": {
+      "name": "import_batch_status",
+      "schema": "public",
+      "values": [
+        "pending",
+        "applied",
+        "failed"
+      ]
+    },
+    "public.ingredient_unit": {
+      "name": "ingredient_unit",
+      "schema": "public",
+      "values": [
+        "g",
+        "ml",
+        "ea"
+      ]
+    },
+    "public.ledger_movement_type": {
+      "name": "ledger_movement_type",
+      "schema": "public",
+      "values": [
+        "purchase",
+        "sale",
+        "waste",
+        "adjustment",
+        "audit_adjustment"
+      ]
+    },
+    "public.modifier_action": {
+      "name": "modifier_action",
+      "schema": "public",
+      "values": [
+        "REPLACE",
+        "ADD",
+        "REMOVE"
+      ]
+    },
+    "public.weekly_audit_status": {
+      "name": "weekly_audit_status",
+      "schema": "public",
+      "values": [
+        "open",
+        "counted",
+        "posted"
+      ]
+    }
+  },
+  "schemas": {},
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

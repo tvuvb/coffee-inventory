@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: cafe-inventory-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: cafe
+      POSTGRES_PASSWORD: cafe
+      POSTGRES_DB: cafe_inventory
+    volumes:
+      - cafe_inventory_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cafe -d cafe_inventory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  cafe_inventory_data:
