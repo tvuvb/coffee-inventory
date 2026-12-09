@@ -1,5 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
-import type { Catalog, IngredientCost, ModifierRule, RecipeLine } from "@/engine/inventory-audit";
+import type { AuditIngredient, Catalog, ModifierRule, RecipeLine } from "@/engine/inventory-audit";
 import type { Db } from "../client";
 import { ingredients, locations, modifierRules, posMenuItems, recipeLines } from "../schema";
 import { NotFoundError } from "./errors";
@@ -8,10 +8,20 @@ import { NotFoundError } from "./errors";
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type Executor = Db | Tx;
 
-export async function organizationIdOf(x: Executor, locationId: string): Promise<string> {
-  const [row] = await x.select({ o: locations.organizationId }).from(locations).where(eq(locations.id, locationId));
+export async function loadLocation(
+  x: Executor,
+  locationId: string,
+): Promise<{ organizationId: string; timezone: string }> {
+  const [row] = await x
+    .select({ organizationId: locations.organizationId, timezone: locations.timezone })
+    .from(locations)
+    .where(eq(locations.id, locationId));
   if (!row) throw new NotFoundError(`location ${locationId}`);
-  return row.o;
+  return row;
+}
+
+export async function organizationIdOf(x: Executor, locationId: string): Promise<string> {
+  return (await loadLocation(x, locationId)).organizationId;
 }
 
 export async function loadCatalog(x: Executor, organizationId: string): Promise<Catalog> {
@@ -45,10 +55,10 @@ export async function loadCatalog(x: Executor, organizationId: string): Promise<
   return { recipes, modifiers };
 }
 
-export async function loadCosts(x: Executor, organizationId: string): Promise<Map<string, IngredientCost>> {
+export async function loadCosts(x: Executor, organizationId: string): Promise<Map<string, AuditIngredient>> {
   const rows = await x
-    .select({ id: ingredients.id, costCents: ingredients.costCents, costPerMicroUnits: ingredients.costPerMicroUnits })
+    .select({ id: ingredients.id, costCents: ingredients.costCents, costPerMicroUnits: ingredients.costPerMicroUnits, toleranceBps: ingredients.toleranceBps })
     .from(ingredients)
     .where(eq(ingredients.organizationId, organizationId));
-  return new Map(rows.map((r) => [r.id, { costCents: r.costCents, costPerMicroUnits: r.costPerMicroUnits }]));
+  return new Map(rows.map((r) => [r.id, { costCents: r.costCents, costPerMicroUnits: r.costPerMicroUnits, toleranceBps: r.toleranceBps }]));
 }

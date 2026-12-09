@@ -31,6 +31,7 @@ export const ledgerEntryType = pgEnum("ledger_entry_type", [
   "WASTE",
   "AUDIT_ADJUSTMENT",
 ]);
+export const auditLineStatus = pgEnum("audit_line_status", ["WITHIN_TOLERANCE", "FLAGGED"]);
 export const auditStatus = pgEnum("audit_status", ["DRAFT", "BLOCKED_UNMAPPED", "LOCKED"]);
 export const countStatus = pgEnum("count_status", ["open", "closed"]);
 
@@ -299,6 +300,8 @@ export const weeklyAuditLines = pgTable(
     /** actual - expected; negative = shrink/loss. */
     varianceMicro: big("variance_micro").notNull(),
     varianceCents: big("variance_cents").notNull(),
+    /** Unexplained variance vs the ingredient's tolerance_bps at audit time. */
+    status: auditLineStatus("status").notNull(),
     rank: integer("rank").notNull(),
   },
   (t) => [

@@ -73,6 +73,9 @@ async function main(): Promise<void> {
     console.log(`test database ${dbNameOf(url)} ready`);
   } else if (cmd === "reset") {
     // Destructive: drops everything in the DATABASE_URL (dev) or DATABASE_URL_TEST (--test) database.
+    if (process.env.NODE_ENV === "production") {
+      throw new Error('refusing to reset: NODE_ENV is "production" (db:reset is never allowed in production, even with --yes)');
+    }
     if (!process.argv.includes("--yes")) throw new Error("refusing to reset without --yes");
     const url = requireEnv(process.argv.includes("--test") ? "DATABASE_URL_TEST" : "DATABASE_URL");
     const sql = postgres(url, { max: 1, onnotice: () => {} });

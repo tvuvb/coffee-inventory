@@ -20,6 +20,7 @@ import {
   physicalCountSessions,
   posMenuItems,
   recipeLines,
+  weeklyAuditLines,
   weeklyAudits,
 } from "@/db/schema";
 import { DEMO_ORG_NAME, seedDemo } from "@/db/seed";
@@ -56,21 +57,30 @@ interface World {
 }
 
 /** Fresh org + location per test: the append-only ledger can never be cleaned between tests. */
-async function makeWorld(closingBeans = toMicro(1000 - 18 * 3)): Promise<World> {
+interface WorldOptions {
+  closingBeans?: number;
+  beansToleranceBps?: number;
+  timezone?: string;
+  openAt?: number;
+  closeAt?: number;
+}
+
+async function makeWorld(opts: WorldOptions = {}): Promise<World> {
+  const closingBeans = opts.closingBeans ?? toMicro(1000 - 18 * 3);
   const { db } = handle;
   const [org] = await db.insert(organizations).values({ name: `t-${randomUUID()}` }).returning();
   if (!org) throw new Error("org");
-  const [loc] = await db.insert(locations).values({ organizationId: org.id, name: "main" }).returning();
+  const [loc] = await db.insert(locations).values({ organizationId: org.id, name: "main", timezone: opts.timezone ?? "UTC" }).returning();
   if (!loc) throw new Error("loc");
-  const mk = async (name: string, cents: number, per: number) => {
+  const mk = async (name: string, cents: number, per: number, toleranceBps = 0) => {
     const [r] = await db
       .insert(ingredients)
-      .values({ organizationId: org.id, name, baseUnit: "g", costCents: cents, costPerMicroUnits: toMicro(per) })
+      .values({ organizationId: org.id, name, baseUnit: "g", costCents: cents, costPerMicroUnits: toMicro(per), toleranceBps })
       .returning();
     if (!r) throw new Error("ing");
     return r.id;
   };
-  const beans = await mk("beans", 2400, 1000); // $24/kg
+  const beans = await mk("beans", 2400, 1000, opts.beansToleranceBps ?? 500); // $24/kg
   const milk = await mk("milk", 120, 1000);
   const oat = await mk("oat", 400, 1000);
   const [latte] = await db.insert(posMenuItems).values({ organizationId: org.id, sku: "LATTE", name: "Latte" }).returning();
@@ -88,8 +98,8 @@ async function makeWorld(closingBeans = toMicro(1000 - 18 * 3)): Promise<World> 
     await db.insert(physicalCountItems).values(counts.map(([ingredientId, countedMicro]) => ({ sessionId: s.id, ingredientId, countedMicro })));
     return s.id;
   };
-  const openingSessionId = await session(OPEN, [[beans, toMicro(1000)], [milk, toMicro(10000)], [oat, toMicro(5000)]]);
-  const closingSessionId = await session(CLOSE, [[beans, closingBeans], [milk, toMicro(10000 - 240 * 2)], [oat, toMicro(5000 - 240)]]);
+  const openingSessionId = await session(opts.openAt ?? OPEN, [[beans, toMicro(1000)], [milk, toMicro(10000)], [oat, toMicro(5000)]]);
+  const closingSessionId = await session(opts.closeAt ?? CLOSE, [[beans, closingBeans], [milk, toMicro(10000 - 240 * 2)], [oat, toMicro(5000 - 240)]]);
   return { locationId: loc.id, orgId: org.id, beans, milk, oat, openingSessionId, closingSessionId };
 }
 
@@ -231,7 +241,7 @@ describe("quarantine, replay, and audit lock", () => {
 
 describe("delivery cutoffs", () => {
   it("includes INVOICE_RECEIPT inside [opening, closing) and excludes at/after closing", async () => {
-    const w = await makeWorld(toMicro(1000 + 300));
+    const w = await makeWorld({ closingBeans: toMicro(1000 + 300) });
     const receipt = (grams: number, at: number) => ({
       locationId: w.locationId, ingredientId: w.beans, entryType: "INVOICE_RECEIPT" as const,
       deltaMicro: toMicro(grams), occurredAt: new Date(at), costCents: 2400, costPerMicroUnits: toMicro(1000),
@@ -246,6 +256,56 @@ describe("delivery cutoffs", () => {
     const l = draft.result.lines.find((x) => x.ingredientId === w.beans);
     expect(l?.deliveriesMicro).toBe(toMicro(300));
     expect(l?.varianceMicro).toBe(0);
+  });
+});
+
+describe("tolerance flagging", () => {
+  // Beans 2500 bps (25%) with 4 lattes (72 g usage) -> threshold exactly 18 g. Oat: zero usage.
+  async function statuses(closingBeansGrams: number) {
+    const w = await makeWorld({ closingBeans: toMicro(closingBeansGrams), beansToleranceBps: 2500 });
+    await repo.persistPosBatch(w.locationId, {
+      fileHash: "t", rows: [line("1", "LATTE"), line("2", "LATTE"), line("3", "LATTE"), line("4", "LATTE")],
+    });
+    const draft = await repo.createDraftWeeklyAudit(w.locationId, w.openingSessionId, w.closingSessionId);
+    const rows = await handle.db.select().from(weeklyAuditLines).where(eq(weeklyAuditLines.auditId, draft.auditId));
+    const by = (id: string) => rows.find((r) => r.ingredientId === id);
+    return { beans: by(w.beans), oat: by(w.oat), milk: by(w.milk) };
+  }
+  // expected closing beans = 1000 - 72 = 928 g
+  it("persists WITHIN_TOLERANCE inside the tolerance", async () => {
+    const r = await statuses(928 - 17);
+    expect(r.beans).toMatchObject({ varianceMicro: -toMicro(17), status: "WITHIN_TOLERANCE" });
+  });
+  it("persists WITHIN_TOLERANCE exactly on the boundary (both signs)", async () => {
+    expect((await statuses(928 - 18)).beans).toMatchObject({ varianceMicro: -toMicro(18), status: "WITHIN_TOLERANCE" });
+    expect((await statuses(928 + 18)).beans).toMatchObject({ varianceMicro: toMicro(18), status: "WITHIN_TOLERANCE" });
+  });
+  it("persists FLAGGED beyond the tolerance", async () => {
+    expect((await statuses(928 - 19)).beans).toMatchObject({ varianceMicro: -toMicro(19), status: "FLAGGED" });
+    expect((await statuses(928 + 19)).beans).toMatchObject({ status: "FLAGGED" });
+  });
+  it("persists FLAGGED for zero theoretical usage with non-zero variance", async () => {
+    // makeWorld's closing count has oat at 4760 vs opening 5000 and no oat sales
+    const r = await statuses(928);
+    expect(r.oat).toMatchObject({ theoreticalUsageMicro: 0, status: "FLAGGED" });
+    expect(r.oat?.varianceMicro).not.toBe(0);
+  });
+});
+
+describe("timezone-aware week_start", () => {
+  it("keeps a Sunday 9 PM America/Chicago opening count on Sunday's date", async () => {
+    const openAt = Date.UTC(2026, 0, 12, 3); // 2026-01-12T03:00:00Z = Sun 2026-01-11 21:00 CST
+    const w = await makeWorld({ timezone: "America/Chicago", openAt, closeAt: openAt + 7 * 86_400_000 });
+    const draft = await repo.createDraftWeeklyAudit(w.locationId, w.openingSessionId, w.closingSessionId);
+    const [audit] = await handle.db.select().from(weeklyAudits).where(eq(weeklyAudits.id, draft.auditId));
+    expect(audit?.weekStart).toBe("2026-01-11");
+  });
+  it("uses the UTC date for a UTC location", async () => {
+    const openAt = Date.UTC(2026, 0, 12, 3);
+    const w = await makeWorld({ timezone: "UTC", openAt, closeAt: openAt + 7 * 86_400_000 });
+    const draft = await repo.createDraftWeeklyAudit(w.locationId, w.openingSessionId, w.closingSessionId);
+    const [audit] = await handle.db.select().from(weeklyAudits).where(eq(weeklyAudits.id, draft.auditId));
+    expect(audit?.weekStart).toBe("2026-01-12");
   });
 });
 

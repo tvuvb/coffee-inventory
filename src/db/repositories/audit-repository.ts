@@ -8,6 +8,7 @@ import {
   depleteLine,
   ingestPosBatch,
 } from "@/engine/inventory-audit";
+import { localDateString } from "@/engine/dates";
 import type { Db } from "../client";
 import {
   importBatches,
@@ -18,7 +19,7 @@ import {
   weeklyAuditLines,
   weeklyAudits,
 } from "../schema";
-import { type Executor, type Tx, loadCatalog, loadCosts, organizationIdOf } from "./catalog";
+import { type Executor, type Tx, loadCatalog, loadCosts, loadLocation, organizationIdOf } from "./catalog";
 import {
   AuditAlreadyLockedError,
   AuditBlockedError,
@@ -275,9 +276,10 @@ export function createAuditRepository(db: Db) {
 
   async function createDraftWeeklyAudit(locationId: string, openingSessionId: string, closingSessionId: string) {
     return db.transaction(async (tx) => {
-      const organizationId = await organizationIdOf(tx, locationId);
+      const { organizationId, timezone } = await loadLocation(tx, locationId);
       const w = await loadWindow(tx, locationId, openingSessionId, closingSessionId);
-      const weekStart = w.openingAt.toISOString().slice(0, 10);
+      // Calendar date of the opening count in the location's own timezone (not UTC).
+      const weekStart = localDateString(w.openingAt, timezone);
 
       // Serialize concurrent drafts for the same week.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${locationId + ":" + weekStart}))`);
@@ -332,6 +334,7 @@ export function createAuditRepository(db: Db) {
             actualClosingMicro: l.actualClosingMicro,
             varianceMicro: l.varianceMicro,
             varianceCents: l.varianceCents,
+            status: l.status,
             rank: l.rank,
           })),
         );

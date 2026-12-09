@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type Catalog,
-  type IngredientCost,
+  type AuditIngredient,
   type LedgerEntry,
   type PosRow,
   depleteLine,
@@ -9,6 +9,7 @@ import {
   computeWeeklyAudit,
 } from "@/engine/inventory-audit";
 import { mulDivRound, toMicro } from "@/engine/money";
+import { classifyVariance } from "@/engine/inventory-audit";
 
 const MILK = "milk";
 const OAT = "oat";
@@ -110,10 +111,10 @@ describe("ingestion", () => {
 });
 
 describe("weekly TvA audit", () => {
-  const costs = new Map<string, IngredientCost>([
-    [BEANS, { costCents: 2400, costPerMicroUnits: toMicro(1000) }], // $24/kg
-    [MILK, { costCents: 120, costPerMicroUnits: toMicro(1000) }],   // $1.20/L
-    [OAT, { costCents: 400, costPerMicroUnits: toMicro(1000) }],    // $4/L
+  const costs = new Map<string, AuditIngredient>([
+    [BEANS, { costCents: 2400, costPerMicroUnits: toMicro(1000), toleranceBps: 500 }], // $24/kg
+    [MILK, { costCents: 120, costPerMicroUnits: toMicro(1000), toleranceBps: 500 }],   // $1.20/L
+    [OAT, { costCents: 400, costPerMicroUnits: toMicro(1000), toleranceBps: 500 }],    // $4/L
   ]);
   const opening = { countedAt: 100, counts: new Map([[BEANS, toMicro(5000)], [MILK, toMicro(20000)], [OAT, toMicro(4000)]]) };
   const sale = (ing: string, g: number, at: number): LedgerEntry => ({
@@ -207,5 +208,61 @@ describe("weekly TvA audit", () => {
       costs,
     });
     expect(res.totalAbsVarianceCents).toBe(0);
+  });
+});
+
+describe("tolerance classification (basis points, BigInt cross-multiplication)", () => {
+  const usage = toMicro(1000); // 500 bps = 5% -> threshold 50 g
+  it("variance inside tolerance is WITHIN_TOLERANCE", () => {
+    expect(classifyVariance(toMicro(40), usage, 500)).toBe("WITHIN_TOLERANCE");
+    expect(classifyVariance(-toMicro(40), usage, 500)).toBe("WITHIN_TOLERANCE");
+    expect(classifyVariance(0, usage, 500)).toBe("WITHIN_TOLERANCE");
+  });
+  it("variance exactly on the boundary is WITHIN_TOLERANCE (either sign)", () => {
+    expect(classifyVariance(toMicro(50), usage, 500)).toBe("WITHIN_TOLERANCE");
+    expect(classifyVariance(-toMicro(50), usage, 500)).toBe("WITHIN_TOLERANCE");
+  });
+  it("variance exceeding tolerance is FLAGGED, even by one micro-unit", () => {
+    expect(classifyVariance(toMicro(51), usage, 500)).toBe("FLAGGED");
+    expect(classifyVariance(-toMicro(51), usage, 500)).toBe("FLAGGED");
+    expect(classifyVariance(toMicro(50) + 1, usage, 500)).toBe("FLAGGED");
+  });
+  it("zero theoretical usage: only exactly zero variance is within tolerance", () => {
+    expect(classifyVariance(1, 0, 10000)).toBe("FLAGGED");
+    expect(classifyVariance(-1, 0, 10000)).toBe("FLAGGED");
+    expect(classifyVariance(0, 0, 0)).toBe("WITHIN_TOLERANCE");
+  });
+  it("zero tolerance flags any variance; full tolerance allows variance up to usage", () => {
+    expect(classifyVariance(1, usage, 0)).toBe("FLAGGED");
+    expect(classifyVariance(usage, usage, 10000)).toBe("WITHIN_TOLERANCE");
+    expect(classifyVariance(usage + 1, usage, 10000)).toBe("FLAGGED");
+  });
+  it("stays exact where plain number multiplication would exceed 2^53", () => {
+    const big = 900_000_000_000_000; // usage; variance*10000 ~ 9e18 > 2^53
+    const v = 90_000_000_000_000; // exactly 10%
+    expect(classifyVariance(v, big, 1000)).toBe("WITHIN_TOLERANCE");
+    expect(classifyVariance(v + 1, big, 1000)).toBe("FLAGGED");
+  });
+  it("rejects invalid tolerance values", () => {
+    expect(() => classifyVariance(1, 1, -1)).toThrow(RangeError);
+    expect(() => classifyVariance(1, 1, 10001)).toThrow(RangeError);
+    expect(() => classifyVariance(1, 1, 5.5)).toThrow(RangeError);
+  });
+  it("computeWeeklyAudit attaches the status to each line", () => {
+    const costs = new Map<string, AuditIngredient>([
+      ["a", { costCents: 100, costPerMicroUnits: toMicro(1000), toleranceBps: 500 }],
+      ["b", { costCents: 100, costPerMicroUnits: toMicro(1000), toleranceBps: 500 }],
+    ]);
+    const res = computeWeeklyAudit({
+      opening: { countedAt: 100, counts: new Map([["a", toMicro(2000)], ["b", toMicro(2000)]]) },
+      closing: { countedAt: 200, counts: new Map([["a", toMicro(1050)], ["b", toMicro(949)]]) },
+      ledger: [
+        { ingredientId: "a", entryType: "SALE_DEPLETION", deltaMicro: -toMicro(1000), occurredAt: 150 },
+        { ingredientId: "b", entryType: "SALE_DEPLETION", deltaMicro: -toMicro(1000), occurredAt: 150 },
+      ],
+      costs,
+    });
+    const st = Object.fromEntries(res.lines.map((l) => [l.ingredientId, l.status]));
+    expect(st).toEqual({ a: "WITHIN_TOLERANCE", b: "FLAGGED" }); // expected 1000 g: a is +50 g (boundary), b is -51 g
   });
 });

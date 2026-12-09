@@ -16,7 +16,9 @@ Stack: Next.js (see AGENTS.md — read `node_modules/next/dist/docs/` before Nex
 - Repositories live in `src/db/repositories/` and are built with `createAuditRepository(db)` (db is injected). Every query is scoped by `locationId`; every multi-statement write runs in one `db.transaction`.
 - Ledger entry types: `OPENING`, `INVOICE_RECEIPT`, `SALE_DEPLETION`, `WASTE`, `AUDIT_ADJUSTMENT`. Audit window is `[opening.submittedAt, closing.submittedAt)`; a locked audit is immutable.
 - Integration tests (`tests/db/`) run against `cafe_inventory_test` (`DATABASE_URL_TEST`, must end in `_test`). Run `npm run db:test:setup` first. Each test creates its own org/location because the ledger cannot be cleaned.
-- `tolerance_bps` is an integer in basis points (100 = 1%); never store percentages as floats.
+- `tolerance_bps` is an integer in basis points (100 = 1%); never store percentages as floats. Each audit line gets a `status`: usage = 0 -> `WITHIN_TOLERANCE` iff variance = 0; else `FLAGGED` iff `|variance| * 10000 > usage * tolerance_bps` (BigInt; equality is within).
+- `weekly_audits.week_start` is the calendar date of the opening count in the location's IANA `timezone`, not UTC.
+- `db:reset` refuses to run when `NODE_ENV=production`, even with `--yes`.
 
 ## Commands
 - `npx vitest run` — tests

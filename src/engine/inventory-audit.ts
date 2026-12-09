@@ -23,6 +23,29 @@ export interface IngredientCost {
   costCents: number;
   costPerMicroUnits: number;
 }
+export interface AuditIngredient extends IngredientCost {
+  /** Acceptable unexplained variance as basis points of theoretical usage (100 = 1%). */
+  toleranceBps: number;
+}
+export type LineStatus = "WITHIN_TOLERANCE" | "FLAGGED";
+
+/**
+ * Flags unexplained variance against tolerance using BigInt cross-multiplication (no floats).
+ * usage == 0: within only if variance == 0.
+ * otherwise: FLAGGED iff |variance| * 10000 > usage * toleranceBps (equality is within).
+ */
+export function classifyVariance(varianceMicro: number, theoreticalUsageMicro: number, toleranceBps: number): LineStatus {
+  assertSafeInt(varianceMicro, "variance");
+  assertSafeInt(theoreticalUsageMicro, "usage");
+  if (!Number.isInteger(toleranceBps) || toleranceBps < 0 || toleranceBps > 10000) {
+    throw new RangeError(`toleranceBps must be an integer in 0..10000, got ${toleranceBps}`);
+  }
+  if (theoreticalUsageMicro < 0) throw new RangeError("theoretical usage cannot be negative");
+  const v = BigInt(varianceMicro);
+  const absV = v < BigInt(0) ? -v : v;
+  if (theoreticalUsageMicro === 0) return absV === BigInt(0) ? "WITHIN_TOLERANCE" : "FLAGGED";
+  return absV * BigInt(10000) > BigInt(theoreticalUsageMicro) * BigInt(toleranceBps) ? "FLAGGED" : "WITHIN_TOLERANCE";
+}
 
 // ---------- Depletion ----------
 
@@ -167,6 +190,7 @@ export interface AuditLine {
   /** actual - expected; negative = loss. */
   varianceMicro: number;
   varianceCents: number;
+  status: LineStatus;
   rank: number;
 }
 export interface AuditResult {
@@ -189,7 +213,7 @@ export function computeWeeklyAudit(input: {
   opening: CountSnapshot;
   closing: CountSnapshot;
   ledger: readonly LedgerEntry[];
-  costs: ReadonlyMap<string, IngredientCost>;
+  costs: ReadonlyMap<string, AuditIngredient>;
 }): AuditResult {
   const { opening, closing, ledger, costs } = input;
   if (closing.countedAt <= opening.countedAt) throw new RangeError("closing count must be after opening count");
@@ -233,6 +257,7 @@ export function computeWeeklyAudit(input: {
       actualClosingMicro: actual,
       varianceMicro: variance,
       varianceCents: costCentsOf(variance, cost.costCents, cost.costPerMicroUnits),
+      status: classifyVariance(variance, u, cost.toleranceBps),
     });
   }
 
