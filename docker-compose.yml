@@ -1,0 +1,24 @@
+# Local development Postgres for cafe-inventory. Dev-only credentials, same as .env.example.
+# Bound to localhost only. Data persists in the named volume.
+services:
+  postgres:
+    image: postgres:16
+    container_name: cafe-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cafe_inventory
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - cafe_inventory_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cafe_inventory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  cafe_inventory_data:
