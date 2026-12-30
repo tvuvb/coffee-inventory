@@ -197,7 +197,7 @@ export interface AuditResult {
   lines: AuditLine[];
   totalVarianceCents: number;
   totalAbsVarianceCents: number;
-  /** Ingredients with ledger activity but no closing count (not audited). */
+  /** Ingredients missing either boundary count (not audited). */
   uncounted: string[];
 }
 
@@ -235,13 +235,13 @@ export function computeWeeklyAudit(input: {
   const unranked: Omit<AuditLine, "rank">[] = [];
   for (const ingredientId of [...ids].sort()) {
     const actual = closing.counts.get(ingredientId);
-    if (actual === undefined) {
+    const o = opening.counts.get(ingredientId);
+    if (actual === undefined || o === undefined) {
       uncounted.push(ingredientId);
       continue;
     }
     const cost = costs.get(ingredientId);
     if (!cost) throw new Error(`missing cost for ingredient ${ingredientId}`);
-    const o = opening.counts.get(ingredientId) ?? 0;
     const d = deliveries.get(ingredientId) ?? 0;
     const w = waste.get(ingredientId) ?? 0;
     const u = usage.get(ingredientId) ?? 0;

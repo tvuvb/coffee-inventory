@@ -1,36 +1,9 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Coffee Inventory
 
-## Getting Started
+[Read the pilot plan and stop criteria](PLAN.md). The first experiment is a printable weekly café review.
 
-First, run the development server:
+Run `npm ci --legacy-peer-deps` and `npm run dev`, then open http://localhost:3000. Try the example or paste tab-separated rows from a spreadsheet without a header. The review runs in browser memory. Print to PDF before refreshing. Do not commit café records.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Use one location and one consistent weekly cutoff. Each row contains item, unit, opening count, received, logged waste, usage predicted by sales and recipes, closing count and dollars per unit. Use the same unit across each row. Enter zero only when confirmed. Leave an uncertain value blank, including usage if a modifier is unmapped. Exclude transfers and production until reconciled. This manual preview does not read the database, import raw POS exports, verify inputs or submit orders.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See [engineering notes](CLAUDE.md) for the separate Postgres audit workflow and tests. Run `npm run typecheck`, `npm run lint` and `npx vitest run tests/engine` for local checks. Full tests require a disposable test database and `npm run db:test:setup`.

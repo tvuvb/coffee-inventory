@@ -1,26 +1,43 @@
-@import "tailwindcss";
-
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+* { box-sizing:border-box }
+body { margin:0; color:#193f35; background:#faf9f4; font:16px/1.5 system-ui,sans-serif }
+main { max-width:1000px; margin:auto; padding:28px 5% 60px; box-sizing:content-box }
+header, article, nav, section { display:flex; align-items:center; gap:12px }
+header { border-bottom:1px solid #b7c3b8; padding-bottom:18px; flex-wrap:wrap; font-size:13px }
+header b { letter-spacing:2px }
+span { background:#f7e4bd; padding:4px 10px; border-radius:20px; color:#774310 }
+nav { margin-left:auto }
+button { background:#194c40; color:white; border:1px solid #194c40; border-radius:6px; padding:10px 16px; font-weight:bold; cursor:pointer }
+nav button:first-child { color:#194c40; background:transparent }
+button:hover { opacity:.8 }
+h1,h2,strong { font:normal clamp(36px,5vw,58px)/1.12 Georgia,serif; letter-spacing:-.035em; margin:32px 0 6px }
+h2 { font-size:29px; margin-bottom:12px }
+p,footer { margin:3px 0; color:#52665e; overflow-wrap:anywhere }
+section { background:#194c40; color:white; border-radius:12px; margin:24px 0 16px; padding:22px 0; gap:0 }
+section div { flex:1; padding:0 4%; font-size:14px }
+section div+div { border-left:1px solid #ffffff55 }
+strong { display:block; margin:0 0 4px; font-size:38px }
+aside,form { padding:16px 20px; background:#faf0dc; color:#764415; border-left:4px solid #bd7528; font-size:14px }
+article { justify-content:space-between; padding:14px 0; border-bottom:1px solid #d8ded7; break-inside:avoid; overflow-wrap:anywhere }
+article>b { font-size:21px; white-space:nowrap }
+article p,footer { font-size:14px }
+.scroll { overflow:auto }
+table { border-collapse:collapse; width:100%; font-size:14px; font-variant-numeric:tabular-nums }
+td,th { text-align:right; padding:10px 8px; border-bottom:1px solid #d8ded7; white-space:nowrap }
+td:first-child,th:first-child { text-align:left }
+th { background:#e8ede6 }
+footer { margin-top:18px }
+form { background:#e8ede6; color:inherit; border:0; margin-top:20px }
+input,textarea { display:block; padding:10px; width:100%; margin:8px 0 14px; border:1px solid #96aa9b; tab-size:18 }
+form button { margin-top:12px }
+@media(max-width:540px){ nav { margin:0; width:100% } section div { font-size:12px } article { font-size:14px } }
+@media print {
+  nav,form { display:none }
+  body,section { background:white; color:black; font-size:10pt }
+  section { padding:6px 0; border:1px solid }
+  main { padding:0 }
+  h1,h2 { margin-top:15px }
+  article { padding:6px 0 }
+  td,th { padding:5px 3px; font-size:8pt; white-space:normal; overflow-wrap:anywhere }
+  .scroll { overflow:visible }
+  tr { break-inside:avoid }
 }
